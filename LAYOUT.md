@@ -17,7 +17,7 @@ Adapt the facts for the engine, not the screen structure.
   choices. Associate vision with the correct context in mixed groups:
   `MODEL: Family, 49152 / 32768 vision, MTP (3)`.
 - Right: three aligned untitled boxes, one border each, never nested.
-- One footer: arrows, number jump, Enter review, 0 status, R refresh, Q quit.
+- One footer: arrows, number jump, Enter review, M monitor, 0 status, R refresh, Q quit.
 - Dark palette: model orange `#FF9E64`, runtime green `#6EE7A8`, API purple
   `#D68CFF`, brand/API accent cyan `#39D0D8`, values `#E6EDF3`, bright
   `#F8FAFC`, muted `#8192A3`. Commas are grey and followed by one space;
@@ -29,8 +29,8 @@ Adapt the facts for the engine, not the screen structure.
 | Box | Content |
 | --- | --- |
 | Orange | `Model`: full `author \ repository`. `HF link`: exact repository URL, with a short clickable label at narrow widths. `Base model`: verified lineage, architecture, blocks and native context. `Built from`: distinct immediate parent, if known. `Weights`: file/type and size **on disk**, plus tensor mix where useful. Generic numbered shards are just `safetensors`. GGUF uses the meaningful filename and on-disk size, plus a separate `Quant` row before Weights (quant, bpw and maker). `Draft`: identity, method/count, file/type, size together. `Vision`: enabled/default, with `Projector` filename and size; merge at narrow widths. |
-| Green | `Context`: exact limits and slots. `VRAM / RAM`: configured GPU **budget** versus independently measured usage; unknown RAM/KV is `unmeasured`. `Device`: identity and clearly labeled current usage. `Batch / CPU`, `Attention` (backend, state dtype, graphs), `Quant / KV` (GGUF: `KV cache` only), `Runtime` (build, CUDA, capability), and `Performance`. Omit inapplicable rows; MoE may include expert residency. |
-| Purple | One copyable `API URL` including `/v1`; `Template` name/version/source/size without repeated provenance; exact served `Model id`; distinct aliases/client IDs only; actual `Sampling` defaults and `Reasoning` state/effort/parsers/tool choice. |
+| Green | `Context`: exact limits and slots. `Slots`: default and max concurrent slots plus multi-slot override syntax when applicable. `VRAM / RAM`: configured GPU **budget** versus independently measured usage; unknown RAM/KV is `unmeasured`. `Device`: identity and clearly labeled current usage. `Batch / CPU`, `Attention` (backend, state dtype, graphs), `Quant / KV` (GGUF: `KV cache` only), `Tuning`, `Runtime` (build, CUDA, capability), and `Performance`. Omit inapplicable rows; MoE may include expert residency. |
+| Purple | One copyable `API URL` including `/v1`; `Template` name/version/source/size without repeated provenance; exact served `Model id`; distinct aliases/client IDs only; actual `Sampling` defaults, `Reasoning` state/effort/parsers/tool choice, and copyable `Command` flags. |
 
 Copy exact context numbers. Do not silently infer client caps from server
 context. Where the Windows GGUF launcher has an explicit Workbench policy, show
@@ -75,12 +75,14 @@ If the label is still too long, shorten it with an ellipsis. Keep full names and
 settings in the details. When the list exceeds the available rows, keep the
 selected ID and its group visible and show the visible range in the picker.
 
-Show all three detail boxes when they fit. When a profile needs more rows,
-keep the same colors in a compact overview with model, quant, HF link,
-context, memory settings, benchmark expert placement, performance, API URL,
-and served ID when supplied. Use the runtime box width for longer summary
-rows. Page Down opens the full values and Page Up returns to the overview
-from the first page.
+Show all three detail boxes when they fit. Cap long group headings in the left
+pane so the details panel stays wide enough to read. When a profile needs more
+rows than fit vertically, keep the same colors in a compact overview that
+retains `Slots`, `Tuning`, and `Command` flags whenever height allows, falling
+back on 80×25 terminals to model, quant, HF link, context, slots, memory
+settings, benchmark expert placement, performance, API URL, and served ID. Use
+the runtime box width for longer summary rows. Page Down opens the full values
+and Page Up returns to the overview from the first page.
 Keep the picker visible beside the details while both panes fit. In a narrower
 or shorter terminal, Page Down opens details across the full width and Page Up
 returns to the picker from the first page. The footer shows the available

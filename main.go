@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,7 +51,7 @@ type catalog struct {
 }
 
 const (
-	version         = "1.0.1"
+	version         = "1.0.2"
 	pickerColumns   = 34
 	detailColumns   = 45
 	minSplitPicker  = 24
@@ -76,6 +78,7 @@ type model struct {
 	lastDigit   time.Time
 	detailPage  int
 	proxyOnly   bool
+	monitorOnly bool
 	err         error
 }
 
@@ -134,6 +137,20 @@ type catalogMsg struct {
 
 func refreshCatalog(path string) tea.Cmd {
 	return func() tea.Msg {
+		if script := os.Getenv("MODEL_UI_REFRESH_SCRIPT"); script != "" {
+			var cmd *exec.Cmd
+			if runtime.GOOS == "windows" || strings.EqualFold(filepath.Ext(script), ".ps1") {
+				ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+				cmd = exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Json")
+			} else if strings.EqualFold(filepath.Ext(script), ".sh") {
+				cmd = exec.Command("bash", script, "--json")
+			} else {
+				cmd = exec.Command(script, "--json")
+			}
+			if out, err := cmd.Output(); err == nil && len(out) > 0 {
+				_ = os.WriteFile(path, out, 0600)
+			}
+		}
 		c, err := loadCatalog(path)
 		return catalogMsg{c, err}
 	}
@@ -276,6 +293,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.confirming = true
+		case "m", "M":
+			if m.refreshing {
+				return m, nil
+			}
+			m.launch = true
+			m.monitorOnly = true
+			return m, tea.Quit
 		case "r", "R":
 			if m.refreshing {
 				return m, nil
@@ -680,10 +704,53 @@ func summarySections(p profile) [][][]string {
 	}
 	return [][][]string{
 		{{"Model", values["Model"]}, {"Quant", values["Quant"]}, {"HF link", values["HF link"]}},
-		{{"Context", values["Context"]}, {"Memory settings", values["Memory settings"]},
+		{{"Context", values["Context"]}, {"Slots", values["Slots"]}, {"Memory settings", values["Memory settings"]},
 			{"Bench experts", values["Bench experts"]}, {"Performance", values["Performance"]}},
 		{{"API URL", values["API URL"]}, {"Model id", values["Model id"]}},
 	}
+}
+
+func summarySectionsWithFlags(p profile) [][][]string {
+	values := profileFacts(p)
+	if values["Model"] == "" {
+		values["Model"] = p.Name
+	}
+	if values["Performance"] == "" {
+		values["Performance"] = values["PERF"]
+	}
+	return [][][]string{
+		{{"Model", values["Model"]}, {"Quant", values["Quant"]}, {"Draft", values["Draft"]}, {"Vision", values["Vision"]}},
+		{{"Context", values["Context"]}, {"Slots", values["Slots"]}, {"Memory settings", values["Memory settings"]},
+			{"KV cache", values["KV cache"]}, {"Tuning", values["Tuning"]}, {"Performance", values["Performance"]}},
+		{{"API URL", values["API URL"]}, {"Model id", values["Model id"]}, {"Effort", values["Effort"]}, {"Command", values["Command"]}},
+	}
+}
+
+func detailsBodyFrom(m model, sections [][][]string, width, limit int) string {
+	p := m.catalog.Profiles[m.cursor]
+	parts := detailSections(sections, width, limit)
+	if len(parts) == 0 {
+		parts = detailSections(summarySections(p), width, limit)
+	}
+	noticeLimit := 0
+	if limit > 0 {
+		noticeLimit = 1
+	}
+	if len(p.Missing) > 0 {
+		style := renderer.NewStyle().Foreground(red)
+		for _, line := range wrapLines("Missing: "+strings.Join(p.Missing, ", "), width, noticeLimit) {
+			parts = append(parts, styledText(style, line))
+		}
+	}
+	if m.err != nil {
+		style := renderer.NewStyle().Foreground(red)
+		var notice []string
+		for _, line := range wrapLines("Catalog refresh failed: "+m.err.Error(), width, noticeLimit) {
+			notice = append(notice, style.Render(line))
+		}
+		parts = append(notice, parts...)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func detailsBody(m model, width, limit int) string {
@@ -714,29 +781,7 @@ func detailsBody(m model, width, limit int) string {
 			sections[0] = overview
 		}
 	}
-	parts := detailSections(sections, width, limit)
-	if len(parts) == 0 {
-		parts = detailSections(summarySections(p), width, limit)
-	}
-	noticeLimit := 0
-	if compact {
-		noticeLimit = 1
-	}
-	if len(p.Missing) > 0 {
-		style := renderer.NewStyle().Foreground(red)
-		for _, line := range wrapLines("Missing: "+strings.Join(p.Missing, ", "), width, noticeLimit) {
-			parts = append(parts, styledText(style, line))
-		}
-	}
-	if m.err != nil {
-		style := renderer.NewStyle().Foreground(red)
-		var notice []string
-		for _, line := range wrapLines("Catalog refresh failed: "+m.err.Error(), width, noticeLimit) {
-			notice = append(notice, style.Render(line))
-		}
-		parts = append(notice, parts...)
-	}
-	return strings.Join(parts, "\n")
+	return detailsBodyFrom(m, sections, width, limit)
 }
 
 func idRange(profiles []profile) string {
@@ -772,7 +817,7 @@ func renderFooter(width int, profiles []profile, page, pages int) string {
 	}
 	parts := []string{
 		action("↑/↓", "select"), action(idRange(profiles), "jump"), action("Enter", "review"),
-		action("0", "status"), action("R", "refresh"), action("Q", "quit"),
+		action("M", "monitor"), action("0", "status"), action("R", "refresh"), action("Q", "quit"),
 	}
 	if pages > 0 && page == 0 {
 		parts = append(parts, action("PgDn", "details"))
@@ -788,11 +833,17 @@ func renderFooter(width int, profiles []profile, page, pages int) string {
 		line = strings.Join(parts, " ")
 	}
 	if lipgloss.Width(line) > width {
+		parts[3] = action("M", "mon")
+		parts[4] = action("0", "stat")
+		parts[5] = action("R", "ref")
+		line = strings.Join(parts, " ")
+	}
+	if lipgloss.Width(line) > width {
 		short := ""
 		if pages > 0 {
 			short = parts[len(parts)-1]
 		}
-		for _, key := range []string{"Q", "↑/↓", "Enter", "0", "R"} {
+		for _, key := range []string{"Q", "↑/↓", "Enter", "M", "0", "R"} {
 			if lipgloss.Width(short)+1+lipgloss.Width(key) <= width {
 				short = strings.TrimSpace(short + " " + keyStyle.Render(key))
 			}
@@ -900,12 +951,14 @@ func (m model) pickerWidth() int {
 	minimum := min(pickerColumns, m.width-right-1)
 	frame := panel.GetHorizontalFrameSize()
 	inner := minimum - frame
+	maxHeading := max(pickerColumns-frame, (m.width*36)/100-frame)
 	for _, p := range m.catalog.Profiles {
 		name, effort, vision := pickerLabelParts(p)
 		if effort != "" {
 			effort = " " + effort
 		}
-		inner = max(inner, lipgloss.Width(groupLabel(p)), pickerRowGutter+lipgloss.Width(name+effort+vision))
+		headingW := min(lipgloss.Width(groupLabel(p)), maxHeading)
+		inner = max(inner, headingW, pickerRowGutter+lipgloss.Width(name+effort+vision))
 	}
 	return min(inner+frame, m.width-right-1)
 }
@@ -940,13 +993,22 @@ func (d detailLayout) pageCount() int {
 }
 
 func compactDetails(m model, width, height int) string {
+	p := m.catalog.Profiles[m.cursor]
+	if values := profileFacts(p); values["Command"] != "" {
+		withFlags := summarySectionsWithFlags(p)
+		for _, limit := range []int{0, 8, 4, 2} {
+			body := detailsBodyFrom(m, withFlags, width, limit)
+			if lipgloss.Height(body) <= height {
+				return body
+			}
+		}
+	}
 	for _, limit := range []int{2, 1} {
 		body := detailsBody(m, width, limit)
 		if lipgloss.Height(body) <= height {
 			return body
 		}
 	}
-	p := m.catalog.Profiles[m.cursor]
 	values := profileFacts(p)
 	rows := [][]string{{"API URL", values["API URL"]}, {"Model id", values["Model id"]}, {"Context", values["Context"]}}
 	if len(p.Missing) > 0 {
@@ -1048,14 +1110,16 @@ func main() {
 	if !result.launch {
 		return
 	}
-	id := result.catalog.Profiles[result.cursor].ID
-	if result.proxyOnly {
-		id = 0
+	outVal := strconv.Itoa(result.catalog.Profiles[result.cursor].ID)
+	if result.monitorOnly {
+		outVal = "monitor"
+	} else if result.proxyOnly {
+		outVal = "0"
 	}
 	if resultPath == "" {
-		_, err = fmt.Fprintln(os.Stdout, id)
+		_, err = fmt.Fprintln(os.Stdout, outVal)
 	} else {
-		err = os.WriteFile(resultPath, []byte(strconv.Itoa(id)+"\n"), 0600)
+		err = os.WriteFile(resultPath, []byte(outVal+"\n"), 0600)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "llm-tui:", err)

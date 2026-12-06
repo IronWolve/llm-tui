@@ -1,4 +1,4 @@
-# LLM TUI 1.0.1
+# LLM TUI 1.0.2
 
 This is my reference for how I like my LLM engine start scripts to look and
 feel, whether I run `start.sh` on Linux or `start.ps1` on Windows.

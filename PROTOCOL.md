@@ -32,19 +32,25 @@ strings, no ANSI sequences, embedded controls, secrets or executable flags.
    commands included here.
 3. Run the picker with `MODEL_UI_CATALOG` and a fresh empty
    `MODEL_UI_RESULT` file in an adapter-owned temporary directory, separate
-   from the input. The screen uses stderr. The confirmation result is one
-   decimal profile ID and newline, or `0\n` for status only. Without the
-   result-file variable it goes to stdout. Quit/error never writes a result;
-   stale files are not cleared for you.
+   from the input. Optionally set `MODEL_UI_REFRESH_SCRIPT` to the launcher
+   script (`.ps1` invoked with `-Json` on Windows, or `.sh`/executable invoked
+   with `--json` on Linux/macOS) so pressing `R` regenerates the snapshot before
+   reloading. The screen uses stderr. The confirmation result is one decimal
+   profile ID and newline, `0\n` for status only, or `monitor\n` for monitor
+   mode. Without the result-file variable it goes to stdout. Quit/error never
+   writes a result; stale files are not cleared for you.
 4. Arrow keys (or j/k), Home/End, or digits select; two-digit IDs can be entered
    within 800 ms. Enter opens review, Y/Enter confirms, N/Esc goes back and
-   Ctrl-C quits. A direct 0 opens status-only review. R reloads the snapshot.
+   Ctrl-C quits. A direct 0 opens status-only review, and M immediately emits
+   `monitor` for adapters that provide a monitor entry point. R reloads the
+   snapshot (running `MODEL_UI_REFRESH_SCRIPT` first when set).
    Page Down opens extra details and Page Up returns from the first page.
    The picker uses a full-width details view when the panes need more space.
    Changing profiles restores the picker or overview.
 5. Check successful exit and a valid result against the launcher's current
    profile data. An empty result ends the launcher. For `0`, report read-only
-   status and exit. For a confirmed profile ID, run the engine preflight and
+   status and exit. For `monitor`, invoke the adapter's monitor entry point if
+   supported. For a confirmed profile ID, run the engine preflight and
    apply the adapter's rules for an already running server.
 6. Start the selected LLM in the background, detached from terminal input,
    and send its output to the adapter's local log. Report readiness and print

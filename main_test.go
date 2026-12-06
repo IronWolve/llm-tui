@@ -279,4 +279,52 @@ func TestReviewWorkflow(t *testing.T) {
 	if !m.launch || !m.proxyOnly {
 		t.Fatal("confirm must preserve the status-only result")
 	}
+
+	m = initialModel(c)
+	m.width, m.height = 110, 35
+	if !strings.Contains(ansi.Strip(m.View()), "M monitor") {
+		t.Fatalf("wide footer missing M monitor:\n%s", ansi.Strip(m.View()))
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	m = next.(model)
+	if !m.launch || !m.monitorOnly || m.confirming {
+		t.Fatal("m must immediately request launching the monitor without profile review")
+	}
+}
+
+func TestSlotsAndFlagsStayVisible(t *testing.T) {
+	c, err := loadCatalog("examples/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := initialModel(c)
+	m.cursor = indexOfID(c.Profiles, 7)
+	p := &m.catalog.Profiles[m.cursor]
+	longSuffix := "All-GPU NVFP4 + rotated INT8 KV + speculative drafter + elastic BF16 vision"
+	p.GroupSuffix = &longSuffix
+	p.Details = append(p.Details,
+		[]string{"Slots", "1 (max 8) | start.sh 7 -- --batch 8 --max-context 32768"},
+		[]string{"Tuning", "FUSED_ATTN=1, KV_ROT=1, WARP_BALLOT=1"},
+		[]string{"Command", "start.sh 7 --fg --max-context 262144 --kv int8 --spec 8 --vision " + strings.Repeat("--flag-val 1 ", 20)},
+	)
+	p.CompactSections[1] = append(p.CompactSections[1],
+		[]string{"Slots", "1 (max 8) | start.sh 7 -- --batch 8 --max-context 32768"},
+		[]string{"Tuning", "FUSED_ATTN=1, KV_ROT=1, WARP_BALLOT=1"},
+		[]string{"Extra", strings.Repeat("detail-row ", 40)},
+	)
+	p.CompactSections[2] = append(p.CompactSections[2],
+		[]string{"Command", "start.sh 7 --fg --max-context 262144 --kv int8 --spec 8 --vision " + strings.Repeat("--flag-val 1 ", 20)},
+	)
+
+	m.width, m.height = 160, 40
+	if got := m.pickerWidth(); got > 65 {
+		t.Fatalf("long group heading stole too much width from details pane: pickerWidth=%d", got)
+	}
+	screen := ansi.Strip(m.View())
+	for _, want := range []string{"Slots", "--batch 8", "Tuning", "FUSED_ATTN=1", "Command", "--max-context 262144"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("160x40 compact view missing %q:\n%s", want, screen)
+		}
+	}
+	assertFits(t, m, screen)
 }
